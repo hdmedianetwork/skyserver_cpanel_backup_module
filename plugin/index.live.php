@@ -1,6 +1,9 @@
 <?php
 /**
- * SkyServer Backup Manager — cPanel end-user page.
+ * Backup Manager — cPanel end-user page.
+ *
+ * Nothing a cPanel user sees carries the host's brand: the menu entry, its
+ * icon and this page are plain "Backup Manager". The brand stays in WHM.
  *
  * Built from the same design system as the WHM admin dashboard
  * (ui/sky-ui.php, copied next to both by bin/deploy.sh), so a customer and
@@ -38,7 +41,7 @@ ob_start();
 <div class="wrap">
 
   <div class="mast">
-    <img src="https://ik.imagekit.io/hdmn/skybackupmanager.png" alt="SkyServer Backup Manager">
+    <img src="data:image/svg+xml;base64,<?= base64_encode((string) @file_get_contents(__DIR__ . '/backup_manager.svg')) ?>" alt="" width="42" height="42">
     <div class="titles">
       <h1>Backup Manager</h1>
       <div class="sub">

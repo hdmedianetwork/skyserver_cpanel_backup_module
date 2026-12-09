@@ -125,7 +125,7 @@ curl -sSL https://backup.gosecureserver.in/install.sh | head -3   # must start w
 | `/etc/logrotate.d/skyserver-backup` | Weekly rotation of `/var/log/skyserver-backup.log` |
 | WHM → Plugins | **SkyServer Backup Manager** (admin dashboard) |
 | `Accounts::Remove` hook | A final backup before an account is terminated, and its backups archived after |
-| cPanel → Files | **SkyServer Backup Manager** (customer page, every theme) |
+| cPanel → Files | **Backup Manager** (customer page, every theme — no SkyServer branding) |
 
 ## Configuration
 

@@ -22,9 +22,16 @@ for STAGE in pre post; do
 done
 
 echo "[skyserver-backup] Removing cPanel end-user plugin..."
-rm -f "$DYNAMICUI_DIR/dynamicui_skyserver_backup.conf"
-for THEME_DIR in "$FRONTEND_BASE"/*/; do
-  rm -rf "${THEME_DIR}skyserver_backup"
+# backup_manager is the current name; skyserver_backup is what versions
+# before the cPanel-side rebrand installed.
+for NAME in backup_manager skyserver_backup; do
+  rm -f "$DYNAMICUI_DIR/dynamicui_${NAME}.conf"
+  for THEME_DIR in "$FRONTEND_BASE"/*/; do
+    rm -rf "${THEME_DIR}${NAME}"
+    rm -f "${THEME_DIR}dynamicui/dynamicui_${NAME}.conf"
+    rm -f "${THEME_DIR}assets/application_icons/${NAME}.png" \
+          "${THEME_DIR}assets/application_icons/${NAME}.svg"
+  done
 done
 /usr/local/cpanel/scripts/rebuildnavigations >/dev/null 2>&1 || true
 

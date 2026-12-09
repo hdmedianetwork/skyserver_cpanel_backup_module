@@ -44,8 +44,9 @@ FILES=(
   plugin/index.live.php
   plugin/liveapi.php
   plugin/manifest.php
-  plugin/skyserver_backup.conf
-  plugin/skyserver_backup.png
+  plugin/backup_manager.conf
+  plugin/backup_manager.png
+  plugin/backup_manager.svg
   plugin/status.live.php
   scripts/uninstall.sh
   ui/sky-ui.php

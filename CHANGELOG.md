@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/). Fixes for problems seen on live servers are explained
 in more depth in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
+## 0.10.2 · 2026-12-09
+### Changed
+- **No SkyServer branding on the cPanel side.** The cPanel menu entry is now plain
+  **Backup Manager** with a generic cloud-backup icon (`plugin/backup_manager.svg`, plus a 48×48
+  PNG), and the end-user page's masthead uses the same icon instead of the SkyServer logo. The
+  plugin installs as `backup_manager`; the old `skyserver_backup` tile, pages and icons are removed
+  on update. WHM keeps the SkyServer name and logo.
+
 ## 0.10.1 · 2026-11-12
 ### Fixed
 - **Find terminated accounts** in WHM failed with *whmapi1 listaccts did not succeed* and archived

@@ -78,23 +78,26 @@ chmod 644 /etc/logrotate.d/skyserver-backup
 
 log "Installing cPanel end-user plugin into every theme..."
 
-# The menu tile should carry the real logo rather than a stand-in. ImageKit
-# will hand us a square version of it, so fetch that here and fall back to
-# the bundled icon on a server with no outbound access.
-ICON_SRC="$INSTALL_DIR/plugin/skyserver_backup.png"
-ICON_TMP="$(mktemp)"
-if curl -fsS --max-time 15 -o "$ICON_TMP" \
-     "https://ik.imagekit.io/hdmn/skybackupmanager.png?tr=w-96,h-96,cm-pad_resize" \
-   && head -c 8 "$ICON_TMP" | grep -qa PNG; then
-  ICON_SRC="$ICON_TMP"
-  log "  Menu icon taken from the SkyServer logo."
-else
-  log "  Could not fetch the logo — using the bundled menu icon."
-fi
+# Nothing on the cPanel side carries the SkyServer brand — customers see a
+# plain "Backup Manager" with a generic backup icon. The brand stays in WHM.
+ICON_SRC="$INSTALL_DIR/plugin/backup_manager.png"
+ICON_SVG="$INSTALL_DIR/plugin/backup_manager.svg"
+
+# Versions before the rebrand installed the plugin as skyserver_backup, with
+# the SkyServer logo. Take that out so the old tile doesn't linger next to
+# the new one.
+rm -f "$DYNAMICUI_DIR/dynamicui_skyserver_backup.conf"
+for THEME_DIR in "$FRONTEND_BASE"/*/; do
+  [ -d "$THEME_DIR" ] || continue
+  rm -rf "${THEME_DIR}skyserver_backup"
+  rm -f "${THEME_DIR}dynamicui/dynamicui_skyserver_backup.conf" \
+        "${THEME_DIR}assets/application_icons/skyserver_backup.png" \
+        "${THEME_DIR}assets/application_icons/skyserver_backup.svg"
+done
 
 for THEME_DIR in "$FRONTEND_BASE"/*/; do
   [ -d "$THEME_DIR" ] || continue
-  PLUGIN_DEST="${THEME_DIR}skyserver_backup"
+  PLUGIN_DEST="${THEME_DIR}backup_manager"
   mkdir -p "$PLUGIN_DEST"
   cp "$INSTALL_DIR"/plugin/*.php "$PLUGIN_DEST/"
   # The design system both panels are built from. It lives in ui/ so there
@@ -109,40 +112,35 @@ for THEME_DIR in "$FRONTEND_BASE"/*/; do
   # directory, which is where this landed before and was ignored.
   ICON_DIR="${THEME_DIR}assets/application_icons"
   mkdir -p "$ICON_DIR"
-  cp "$ICON_SRC" "$ICON_DIR/skyserver_backup.png"
+  cp "$ICON_SRC" "$ICON_DIR/backup_manager.png"
 
-  # Almost every icon in that directory is .svg, so ship the same logo under
-  # both extensions and let the theme pick. The PNG is embedded rather than
-  # linked: an SVG used as an <img> cannot fetch anything of its own, so a
-  # reference to the logo's URL would render as nothing.
-  printf '%s' \
-    '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 96 96" width="96" height="96"><image width="96" height="96" xlink:href="data:image/png;base64,' \
-    > "$ICON_DIR/skyserver_backup.svg"
-  base64 -w0 "$ICON_SRC" >> "$ICON_DIR/skyserver_backup.svg"
-  printf '%s' '"/></svg>' >> "$ICON_DIR/skyserver_backup.svg"
+  # Almost every icon in that directory is .svg, so ship both and let the
+  # theme pick.
+  cp "$ICON_SVG" "$ICON_DIR/backup_manager.svg"
 
-  chmod 644 "$ICON_DIR/skyserver_backup.png" "$ICON_DIR/skyserver_backup.svg"
+  chmod 644 "$ICON_DIR/backup_manager.png" "$ICON_DIR/backup_manager.svg"
 
   # Also left in the plugin's own directory. Themes differ in where they
   # look for a menu item's image, this copy costs nothing, and deleting it
   # only closed off one of the places that might work.
-  cp "$ICON_SRC" "$PLUGIN_DEST/skyserver_backup.png"
-  chmod 644 "$PLUGIN_DEST/skyserver_backup.png"
+  # The SVG is also read by index.live.php for the page's masthead.
+  cp "$ICON_SRC" "$PLUGIN_DEST/backup_manager.png"
+  cp "$ICON_SVG" "$PLUGIN_DEST/backup_manager.svg"
+  chmod 644 "$PLUGIN_DEST/backup_manager.png" "$PLUGIN_DEST/backup_manager.svg"
 
   # The icon entry belongs in the theme's own dynamicui directory — that is
   # where cPanel reads menu items from. Without it the pages are served but
   # nothing links to them, which is exactly how this looked: installed, and
   # invisible.
   mkdir -p "${THEME_DIR}dynamicui"
-  cp "$INSTALL_DIR/plugin/skyserver_backup.conf" \
-     "${THEME_DIR}dynamicui/dynamicui_skyserver_backup.conf"
-  chmod 644 "${THEME_DIR}dynamicui/dynamicui_skyserver_backup.conf"
+  cp "$INSTALL_DIR/plugin/backup_manager.conf" \
+     "${THEME_DIR}dynamicui/dynamicui_backup_manager.conf"
+  chmod 644 "${THEME_DIR}dynamicui/dynamicui_backup_manager.conf"
 done
-rm -f "$ICON_TMP"
 
 mkdir -p "$DYNAMICUI_DIR"
-cp "$INSTALL_DIR/plugin/skyserver_backup.conf" "$DYNAMICUI_DIR/dynamicui_skyserver_backup.conf"
-chmod 644 "$DYNAMICUI_DIR/dynamicui_skyserver_backup.conf"
+cp "$INSTALL_DIR/plugin/backup_manager.conf" "$DYNAMICUI_DIR/dynamicui_backup_manager.conf"
+chmod 644 "$DYNAMICUI_DIR/dynamicui_backup_manager.conf"
 
 log "Installing WHM admin dashboard..."
 PHP_BIN="$(command -v php || true)"

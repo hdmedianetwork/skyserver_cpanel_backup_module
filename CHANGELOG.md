@@ -5,6 +5,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/). Fixes for problems seen on live servers are explained
 in more depth in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
+## 0.10.3 · 2026-12-23
+### Fixed
+- **Retention of 0 deleted every backup, today's included.** The nightly cleanup's cutoff was
+  "now", so nothing survived it, while the manifests kept listing the deleted days. A
+  `RETENTION_DAYS` below 1 now expires nothing (with a warning in the log), and WHM Settings refuses
+  to save it.
+- **Restore requests are checked where they are used.** `bin/restore-worker.sh` now rejects a
+  request whose date is not `YYYY-MM-DD` or whose database name has anything other than letters,
+  digits and underscores. The queue can be written without going through the plugin, and both
+  fields go into an S3 key.
+- **Killed backups no longer leave their staging directory behind.** An account cut off at
+  `ACCOUNT_TIMEOUT_MIN` (or by the OOM killer or a reboot) left a tarball as big as the account in
+  `skybackup-<user>-*`, and nothing ever removed it. Each backup now holds a lock on its staging
+  directory, and the nightly run removes any whose lock is free. pkgacct runs in its own process
+  group, so stopping a backup stops its tar, gzip and mysqldump too. Restore work directories left by
+  a killed restore are removed the same way.
+- **Restores check free space first.** A restore used to download into `/root` without looking,
+  and a large account could fill the root filesystem. It now stages where backups do
+  (`BACKUP_WORK_DIR`, or another filesystem with room when `BACKUP_WORK_DIR_FALLBACK=1`), needs about
+  three times the backup's size plus `DISK_SAFETY_MARGIN_MB` free, and otherwise fails with a clear
+  message instead of starting.
+
 ## 0.10.2 · 2026-12-09
 ### Changed
 - **No SkyServer branding on the cPanel side.** The cPanel menu entry is now plain

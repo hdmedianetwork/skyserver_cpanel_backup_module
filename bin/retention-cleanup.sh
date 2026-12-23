@@ -32,7 +32,13 @@ if OUT="$(sky_whmapi listaccts 2>/dev/null)" \
 fi
 
 CUTOFF_EPOCH="$(date -d "-${RETENTION_DAYS} days" +%s)"
-if [ -z "$LIVE" ]; then
+if [ "$RETENTION_DAYS" -lt 1 ]; then
+  # At 0 the cutoff is this very moment, so every backup — the one taken a
+  # few minutes ago included — would be deleted, while the manifests (which
+  # bin/prune-manifests.sh leaves alone at 0) kept offering them.
+  echo "[!] RETENTION_DAYS is 0 — that would delete every backup, today's too." \
+       "Nothing under backups/ is expired; set it to 1 or more in $SKYSERVER_CONF."
+elif [ -z "$LIVE" ]; then
   echo "[!] Could not get the account list from WHM — no backups expired this run, so a" \
        "terminated account's cannot be lost by mistake."
 else

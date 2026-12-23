@@ -65,6 +65,12 @@ if [ "$STAGE_DIR" != "$BACKUP_WORK_DIR" ]; then
 fi
 
 WORKDIR="$(mktemp -d "$STAGE_DIR/skybackup-${USER}-XXXXXX")"
+# Held for as long as this directory is in use — and inherited by pkgacct, so
+# a pkgacct still running after this script was killed keeps it too. A
+# directory whose lock is free has been abandoned, and bin/backup-all.sh
+# removes it (sky_clean_stale_stages).
+exec 203>"$WORKDIR/.lock"
+flock 203
 # The progress file goes with the work directory: whether this run succeeds,
 # fails or is killed, the account's page must not be left showing a backup
 # that is no longer happening.
@@ -73,7 +79,12 @@ cleanup() {
   # run that is cut short as well as one that ends normally — otherwise
   # pkgacct is left running on a disk nobody is waiting for any more, and
   # the customer's page keeps showing a backup that stopped.
-  if [ -n "${PKG_PID:-}" ]; then kill "$PKG_PID" 2>/dev/null || true; fi
+  # pkgacct runs in a process group of its own, so its tar, gzip and
+  # mysqldump children stop with it instead of carrying on into a directory
+  # that is about to be deleted.
+  if [ -n "${PKG_PID:-}" ]; then
+    kill -TERM -- "-$PKG_PID" 2>/dev/null || kill -TERM "$PKG_PID" 2>/dev/null || true
+  fi
   rm -rf "$WORKDIR"
   sky_progress_clear "$USER"
 }
@@ -93,8 +104,12 @@ TOTAL_STEPS=4
 sky_progress "$USER" 1 "$TOTAL_STEPS" "Packaging your account" 0 \
   "files, email, DNS and settings"
 
+# Job control on just for this launch: it puts pkgacct in a process group
+# of its own (pgid = its pid), which is what lets cleanup stop the whole tree.
+set -m
 /scripts/pkgacct "$USER" "$WORKDIR" >/dev/null &
 PKG_PID=$!
+set +m
 
 # Measuring must never cost a meaningful fraction of what it measures. `du`
 # walks the whole staging tree, and on a large account that is seconds of
@@ -132,7 +147,14 @@ while kill -0 "$PKG_PID" 2>/dev/null; do
 
   sleep "$POLL"
 done
-wait "$PKG_PID"   # its exit status is this script's, as it was before
+PKG_RC=0
+wait "$PKG_PID" || PKG_RC=$?
+# Finished, so cleanup has nothing to stop — and must not signal a pid that
+# the system may since have handed to some other process.
+PKG_PID=""
+if [ "$PKG_RC" -ne 0 ]; then
+  exit "$PKG_RC"   # its exit status is this script's, as it was before
+fi
 
 ACCT_TARBALL="$(find "$WORKDIR" -maxdepth 1 -name "cpmove-${USER}*.tar.gz" | head -n1)"
 if [ -z "$ACCT_TARBALL" ]; then

@@ -624,10 +624,22 @@ if ($isApi) {
                 . 'this server — watch the Activity Log; refresh this tab when it finishes.']);
 
         case 'save_config':
+            // A bad value here is not a cosmetic problem: at 0 the nightly
+            // cleanup's cutoff is "now", and every backup is older than that.
+            $retention = null;
+            if (isset($_POST['retention_days'])) {
+                $raw = trim((string) $_POST['retention_days']);
+                if (!preg_match('/^\d+$/', $raw) || (int) $raw < 1) {
+                    json_out(['ok' => false,
+                              'error' => 'Retention must be a whole number of days, 1 or more. '
+                                . '0 would delete every backup, including today\'s.']);
+                }
+                $retention = (string) (int) $raw;
+            }
             $updates = [
                 'S3_BUCKET' => $_POST['s3_bucket'] ?? null,
                 'AWS_DEFAULT_REGION' => $_POST['aws_region'] ?? null,
-                'RETENTION_DAYS' => $_POST['retention_days'] ?? null,
+                'RETENTION_DAYS' => $retention,
                 'BACKUP_WORK_DIR' => $_POST['work_dir'] ?? null,
                 'DISK_SAFETY_MARGIN_MB' => $_POST['disk_margin'] ?? null,
                 'ACCOUNT_TIMEOUT_MIN' => $_POST['account_timeout'] ?? null,
@@ -1223,7 +1235,7 @@ ob_start();
         '<header><h2>Schedule &amp; storage</h2></header>' +
         '<div class="body"><div class="grid">' +
           f('Retention (days)', 'retention_days', c.RETENTION_DAYS || '7', 'number', '7',
-            'Backups older than this are deleted from S3 after each nightly run.') +
+            'Backups older than this are deleted from S3 after each nightly run. At least 1.') +
           f('Keep terminated accounts (days)', 'terminated_retention', c.TERMINATED_RETENTION_DAYS || '90', 'number', '90',
             'A terminated account\'s backups are moved out of the retention above and kept this long after termination. 0 keeps them until deleted.') +
           '<div class="field"><label for="f-final_backup">When an account is terminated</label>' +

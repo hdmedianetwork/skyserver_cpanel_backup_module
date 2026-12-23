@@ -159,6 +159,35 @@ fetch_with_progress() { # <id> <user> <s3_key> <dest> <step> <of> <message>
   wait "$dl_pid"
 }
 
+# A work directory with room for <s3_key> and what is done with it, on the
+# filesystem bin/backup-user.sh would stage on. Every restore used to land in
+# /root unchecked, and a large account was enough to fill the root
+# filesystem — taking every site on the server down with it, the opposite
+# of what a restore is for. Prints the directory; on failure prints why and
+# returns 1.
+restore_workdir() { # <user> <s3_key> <times the object's size>
+  local user="$1" key="$2" times="$3" size kb needed dir
+  size="$(s3_object_size "$key")"
+  [ -n "$size" ] || size=0
+  kb=$(( size / 1024 + 1 ))
+  needed=$(( kb * times + DISK_SAFETY_MARGIN_MB * 1024 ))
+  dir="$(sky_pick_work_dir "$needed" || true)"
+  if [ -z "$dir" ]; then
+    printf 'not enough free disk space on the server to restore it safely (about %sMB needed)' \
+      "$(( needed / 1024 ))"
+    return 1
+  fi
+  mktemp -d "$dir/skyrestore-${user}-XXXXXX"
+}
+
+# Logged with the space each filesystem had, so the administrator knows
+# where to make room.
+log_no_space() { # <id> <user> <why>
+  log "request $1 for $2 not started: $3. Checked:"
+  sky_work_dir_report >> "$LOG" 2>&1 || true
+  log "free some space, or point BACKUP_WORK_DIR in $SKYSERVER_CONF at a filesystem with room."
+}
+
 TERMINATED_DIR="/var/spool/skyserver-backup/terminated"
 
 # Puts a terminated account back from its archive under
@@ -200,7 +229,13 @@ recreate_terminated() { # <id> <user> <request file>
     return
   fi
 
-  workdir="$(mktemp -d "/root/skyrestore-${user}-XXXXXX")"
+  # The tarball, plus restorepkg unpacking it next to itself.
+  if ! workdir="$(restore_workdir "$user" "terminated/${user}/${stamp}/${date}/full-account.tar.gz" 3)"; then
+    write_status "$id" "$user" "failed" "$workdir"
+    log_no_space "$id" "$user" "$workdir"
+    rm -f "$req"
+    return
+  fi
   tarball="$workdir/cpmove-${user}.tar.gz"
   rlog="$workdir/restore.log"
 
@@ -256,6 +291,11 @@ fi
 find /var/spool/skyserver-backup/restore-logs -type f -name '*.log' -mtime +30 \
   -delete 2>/dev/null || true
 
+# Holding the lock means no restore is running, so any work directory still
+# here belongs to one that was killed (a reboot, the OOM killer) and only
+# takes up space — as much as the account it was restoring.
+sky_clean_stale_stages skyrestore 0 0 >> "$LOG" 2>&1 || true
+
 shopt -s nullglob
 for REQ in "$QUEUE_DIR"/*.json; do
   ID="$(basename "$REQ" .json)"
@@ -308,6 +348,17 @@ for REQ in "$QUEUE_DIR"/*.json; do
     continue
   fi
 
+  # Both end up in an S3 key and a path. The plugin only ever sends a date
+  # from the account's own manifest and a plain database name, but anyone
+  # can write into this queue without going through the plugin, so the
+  # fields are checked here, where they are used.
+  if ! [[ "$DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    write_status "$ID" "$USER" "failed" "this request does not name a valid backup date"
+    log "request $ID for $USER has an invalid date — dropping it"
+    rm -f "$REQ"
+    continue
+  fi
+
   # Re-check here rather than trusting the plugin's own check: this is the
   # only place that actually touches live data. Downloads only read a
   # backup, and admin-queued requests come from the root-only WHM panel,
@@ -354,9 +405,14 @@ for REQ in "$QUEUE_DIR"/*.json; do
     continue
   fi
 
-  WORKDIR="$(mktemp -d "/root/skyrestore-${USER}-XXXXXX")"
-
   if [ "$TYPE" = "full" ]; then
+    # The tarball, plus restorepkg unpacking it next to itself.
+    if ! WORKDIR="$(restore_workdir "$USER" "backups/${USER}/${DATE}/full-account.tar.gz" 3)"; then
+      write_status "$ID" "$USER" "failed" "$WORKDIR"
+      log_no_space "$ID" "$USER" "$WORKDIR"
+      rm -f "$REQ"
+      continue
+    fi
     TARBALL="$WORKDIR/cpmove-${USER}.tar.gz"
     RLOG="$WORKDIR/restore.log"
 
@@ -379,17 +435,28 @@ for REQ in "$QUEUE_DIR"/*.json; do
     fi
 
   elif [ "$TYPE" = "database" ]; then
-    DB="$(jq -r .db "$REQ")"
+    DB="$(jq -r '.db // ""' "$REQ")"
+    if ! [[ "$DB" =~ ^[a-zA-Z0-9_]+$ ]]; then
+      write_status "$ID" "$USER" "failed" "this request does not name a valid database"
+      rm -f "$REQ"
+      continue
+    fi
     # cPanel databases are always prefixed with the owning username —
     # reject anything that doesn't belong to this user.
     case "$DB" in
       "${USER}_"*) ;;
       *)
         write_status "$ID" "$USER" "failed" "database does not belong to user"
-        rm -rf "$WORKDIR" "$REQ"
+        rm -f "$REQ"
         continue
         ;;
     esac
+    if ! WORKDIR="$(restore_workdir "$USER" "backups/${USER}/${DATE}/databases/${DB}.sql.gz" 1)"; then
+      write_status "$ID" "$USER" "failed" "$WORKDIR"
+      log_no_space "$ID" "$USER" "$WORKDIR"
+      rm -f "$REQ"
+      continue
+    fi
     DUMP="$WORKDIR/${DB}.sql.gz"
     ILOG="$WORKDIR/import.log"
 
@@ -409,9 +476,10 @@ for REQ in "$QUEUE_DIR"/*.json; do
     fi
 
   else
+    WORKDIR=""
     write_status "$ID" "$USER" "failed" "unknown request type"
   fi
 
-  rm -rf "$WORKDIR"
+  if [ -n "$WORKDIR" ]; then rm -rf "$WORKDIR"; fi
   rm -f "$REQ"
 done

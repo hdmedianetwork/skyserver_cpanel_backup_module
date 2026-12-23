@@ -121,6 +121,10 @@ if ! TOOL_ERR="$(sky_require_tools whmapi1 jq aws 2>&1)"; then
   abort "required commands are missing" "$TOOL_ERR"
 fi
 
+# Staging directories that killed runs left behind, before they cost this
+# run the space it needs. Anything still in use keeps its lock and is left.
+sky_clean_stale_stages skybackup 60 1440 >> "$LOG" 2>&1 || true
+
 if ! ACCOUNTS_JSON="$(whmapi1 listaccts --output=jsonpretty 2>&1)"; then
   abort "whmapi1 listaccts failed" "$ACCOUNTS_JSON"
 fi

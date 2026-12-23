@@ -75,6 +75,11 @@ source "$SKYSERVER_CONF"
 : "${S3_BUCKET:?S3_BUCKET not set in $SKYSERVER_CONF}"
 : "${AWS_DEFAULT_REGION:=us-east-1}"
 : "${RETENTION_DAYS:=7}"
+# A number of days, or the nightly cleanup has nothing sane to compare with.
+# 0 is kept as 0 so bin/retention-cleanup.sh can refuse it: at 0 every
+# backup, today's included, is older than "now".
+case "$RETENTION_DAYS" in ''|*[!0-9]*) RETENTION_DAYS=7 ;; esac
+RETENTION_DAYS=$(( 10#$RETENTION_DAYS ))
 # Backups of a terminated account are moved to terminated/<user>/<stamp>/
 # and kept this many days from the day it was terminated; 0 keeps them until
 # they are deleted by hand. See bin/archive-terminated.sh.
@@ -204,6 +209,35 @@ sky_work_dir_report() {
     [ -n "$avail" ] || continue
     echo "      $cand — $(( avail / 1024 ))MB free"
   done | sort -u
+}
+
+# Every directory a backup or a restore may have staged in, once each.
+sky_stage_roots() {
+  { printf '%s\n' "$BACKUP_WORK_DIR" /root; sky_work_dir_candidates; } | awk 'NF && !seen[$0]++'
+}
+
+# Removes staging directories that a backup or restore left behind.
+#
+# A run that is killed outright — SIGKILL after ACCOUNT_TIMEOUT_MIN, the OOM
+# killer, a reboot — never reaches its own cleanup, and what it leaves is as
+# big as the account it was packaging. Nothing else ever removed them, so a
+# few of those were enough to fill the disk. bin/backup-user.sh holds a lock
+# on <dir>/.lock for as long as the directory is in use (a pkgacct it left
+# running still holds it), so a directory whose lock is free is abandoned.
+sky_clean_stale_stages() { # <prefix> <min age, locked dirs> <min age, dirs without a lock>
+  local prefix="$1" age="$2" age_nolock="$3" root d
+  while IFS= read -r root; do
+    [ -d "$root" ] || continue
+    while IFS= read -r -d '' d; do
+      if [ -e "$d/.lock" ]; then
+        flock -n "$d/.lock" true 2>/dev/null || continue   # still in use
+      elif [ -z "$(find "$d" -maxdepth 0 -mmin +"$age_nolock" 2>/dev/null)" ]; then
+        continue   # no lock to ask, and not old enough to be sure
+      fi
+      echo "[*] Removing leftover staging directory $d ($(du -sh "$d" 2>/dev/null | cut -f1))"
+      rm -rf -- "$d"
+    done < <(find "$root" -maxdepth 1 -type d -name "${prefix}-*" -mmin +"$age" -print0 2>/dev/null)
+  done < <(sky_stage_roots)
 }
 
 USER_RESTORE_MARKER="/var/spool/skyserver-backup/user-restore-enabled"
